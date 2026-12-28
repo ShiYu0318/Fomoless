@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import boto3
@@ -32,14 +32,40 @@ TAIPEI = timezone(timedelta(hours=8))
 
 # 回給前端的欄位白名單；content_hash、scraped_at、views 等內部欄位不輸出
 PUBLIC_FIELDS = (
-    "event_id", "activity_id", "title", "activity_title", "host", "speaker", "description",
-    "image_urls", "audience", "contact_email",
-    "start_at", "end_at", "location", "location_code", "mode",
-    "registration_method", "registration_status", "registration_url",
-    "registration_start", "registration_end",
-    "capacity", "registered_count", "waitlist_capacity", "waitlist_count",
-    "tags", "sdgs_tags", "learning_passport_hours", "learning_passport_condition",
-    "soft_skill_hours", "perks", "info_url", "source", "created_at", "updated_at",
+    "event_id",
+    "activity_id",
+    "title",
+    "activity_title",
+    "host",
+    "speaker",
+    "description",
+    "image_urls",
+    "audience",
+    "contact_email",
+    "start_at",
+    "end_at",
+    "location",
+    "location_code",
+    "mode",
+    "registration_method",
+    "registration_status",
+    "registration_url",
+    "registration_start",
+    "registration_end",
+    "capacity",
+    "registered_count",
+    "waitlist_capacity",
+    "waitlist_count",
+    "tags",
+    "sdgs_tags",
+    "learning_passport_hours",
+    "learning_passport_condition",
+    "soft_skill_hours",
+    "perks",
+    "info_url",
+    "source",
+    "created_at",
+    "updated_at",
 )
 # 列表不需要長內文，減少傳輸量；詳情頁才給 description
 LIST_EXCLUDED = ("description",)
@@ -122,9 +148,9 @@ def build_query(params: dict) -> ActivityQuery:
     try:
         # 目錄外的標籤會被 ActivityQuery 略過（同 LINE Bot 的行為），不讓整個查詢失敗
         return ActivityQuery(
-            period=period,
+            period=period,  # type: ignore[arg-type]  # 上面已檢查過是合法值
             tags=tags,
-            tag_match=tag_match,
+            tag_match=tag_match,  # type: ignore[arg-type]  # 同上
             registration_open=_flag(params, "open"),
             newly_listed=_flag(params, "new"),
         )
@@ -152,7 +178,7 @@ def list_events(params: dict, now: datetime | None = None) -> dict:
         query = build_query(params)
     except ValueError as exc:
         return _error(400, "invalid_query", str(exc))
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     events = filter_events(find_events_this_week(now, period=query.period), query, now)
     return _response(
         200,
@@ -174,7 +200,7 @@ def get_event(event_id: str, now: datetime | None = None) -> dict:
     item = boto3.resource("dynamodb").Table(EVENTS_TABLE).get_item(Key={"event_id": event_id}).get("Item")
     if not item or item.get("status") != "published":  # 草稿不給學生看，也不透露是否存在
         return _error(404, "not_found", "找不到這個活動")
-    return _response(200, {"event": to_public(item, now or datetime.now(timezone.utc))}, cache=True)
+    return _response(200, {"event": to_public(item, now or datetime.now(UTC))}, cache=True)
 
 
 def handler(event, context):

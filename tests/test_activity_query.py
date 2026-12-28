@@ -5,22 +5,16 @@ parametrize 會讓同一個測試套用多組資料，每一組都算一個測�
 patch 會暫時替換 SDK 用戶端，讓測試能指定 API 回應及重現錯誤情況。
 """
 
-import sys
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
 from pydantic import ValidationError
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))  # shared.models
-sys.path.insert(0, str(ROOT / "backend" / "webhook"))  # llm.*，和 app.py 相同的匯入方式
-
-from llm.activity_query import ActivityQuery, ActivityQueryParser, QUERY_PROMPT  # noqa: E402
-from llm.azure_client import AzureLLMClient  # noqa: E402
-from llm.gemini_client import GeminiLLMClient  # noqa: E402
-from llm.factory import create_query_parser  # noqa: E402
-from shared.models import Mode, PassportCondition, RegistrationMethod  # noqa: E402
+from llm.activity_query import QUERY_PROMPT, ActivityQuery, ActivityQueryParser
+from llm.azure_client import AzureLLMClient
+from llm.factory import create_query_parser
+from llm.gemini_client import GeminiLLMClient
+from shared.models import Mode, PassportCondition, RegistrationMethod
 
 
 def test_factory_requires_provider(monkeypatch):
@@ -185,12 +179,14 @@ def test_azure_returns_expanded_query(expected_query):
         client = factory.return_value.__enter__.return_value
         # 指定 SDK 已解析的結果，後續 parser.parse() 應將它傳回。
         client.responses.parse.return_value.output_parsed = expected_query
-        parser = ActivityQueryParser(AzureLLMClient(
-            base_url="https://example.test/openai/v1/",
-            api_key="test-key",
-            deployment="test-deployment",
-            timeout=8.0,
-        ))
+        parser = ActivityQueryParser(
+            AzureLLMClient(
+                base_url="https://example.test/openai/v1/",
+                api_key="test-key",
+                deployment="test-deployment",
+                timeout=8.0,
+            )
+        )
 
         assert parser.parse("下週文學院學士班主辦的活動") == expected_query
         arguments = client.responses.parse.call_args.kwargs
@@ -203,12 +199,14 @@ def test_azure_rejects_missing_parsed_response():
     with patch("llm.azure_client.OpenAI") as factory:
         client = factory.return_value.__enter__.return_value
         client.responses.parse.return_value.output_parsed = None
-        parser = ActivityQueryParser(AzureLLMClient(
-            base_url="https://example.test/openai/v1/",
-            api_key="test-key",
-            deployment="test-deployment",
-            timeout=8.0,
-        ))
+        parser = ActivityQueryParser(
+            AzureLLMClient(
+                base_url="https://example.test/openai/v1/",
+                api_key="test-key",
+                deployment="test-deployment",
+                timeout=8.0,
+            )
+        )
 
         with pytest.raises(ValueError):
             parser.parse("下週活動")

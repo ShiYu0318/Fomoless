@@ -2,20 +2,20 @@
 
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import boto3
 from boto3.dynamodb.conditions import Attr, Key
 
 from llm.activity_query import ActivityQuery
-from shared.models import Category, TAG_CATALOG
+from shared.models import TAG_CATALOG, Category
 from shared.tagging import NEGATION
 from week import has_ended, months_between, query_bounds, week_range
 
 EVENTS_TABLE = os.environ.get("EVENTS_TABLE", "")
 
-UPCOMING_DAYS = 30      # period=upcoming：從今天起算的天數
-NEW_LISTING_DAYS = 7    # newly_listed：FomoLess 第一次收錄在幾天內算新上架
+UPCOMING_DAYS = 30  # period=upcoming：從今天起算的天數
+NEW_LISTING_DAYS = 7  # newly_listed：FomoLess 第一次收錄在幾天內算新上架
 
 # 報名狀態是這些值時，不管報名時間都不算開放報名（值同 shared.models.RegistrationStatus）
 CLOSED_REGISTRATION_STATUSES = ("closed", "full", "not_started")
@@ -37,7 +37,7 @@ def find_events_this_week(
     """
     if not EVENTS_TABLE:  # 本機測試沒設定資料表時，直接回傳空清單
         return []
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     start, end = week_range(now)
 
     if period == "next_week":
@@ -73,7 +73,7 @@ def _as_datetime(value) -> datetime | None:
 
     不用 isinstance(value, datetime) 判斷：測試會把模組裡的 datetime 換成固定時間的替身。
     """
-    if hasattr(value, "tzinfo") and hasattr(value, "replace"):    # 已經是 datetime
+    if hasattr(value, "tzinfo") and hasattr(value, "replace"):  # 已經是 datetime
         moment = value
     elif isinstance(value, str) and value:
         try:
@@ -153,10 +153,7 @@ def activity_has_perk(event: dict, perk: str) -> bool:
     if expected in description.casefold() or any(expected in tag.casefold() for tag in tags):
         return True
     # 標籤名稱和學生的說法不同時，查同義詞（例如「便當」→「餐點」）
-    return any(
-        tag in tags and any(word in expected for word in words)
-        for tag, words in PERK_TAG_SYNONYMS.items()
-    )
+    return any(tag in tags and any(word in expected for word in words) for tag, words in PERK_TAG_SYNONYMS.items())
 
 
 def _event_has_tag(event: dict, tag: str) -> bool:
@@ -178,7 +175,7 @@ def filter_events(
 ) -> list[dict]:
     """依文字、代碼、福利、時數類別、報名狀態及上架時間篩選，同一場次須符合所有條件。"""
     matched = events
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
 
     # 報名狀態與上架時間（#47：問卷反映查到的活動常已截止，也想看新上架的活動）
     if query.registration_open:
@@ -188,16 +185,12 @@ def filter_events(
 
     # 名稱、單位、講者與地點的文字包含條件
     for field in ("title", "host", "speaker", "location"):
-        expected = getattr(query, field)    # 依欄位名稱取得查詢值
+        expected = getattr(query, field)  # 依欄位名稱取得查詢值
         # 使用者有指定這個條件時才篩選
         if expected:
             expected = expected.strip().casefold()
 
-            matched = [
-                event
-                for event in matched
-                if expected in (event.get(field) or "").casefold()
-            ]
+            matched = [event for event in matched if expected in (event.get(field) or "").casefold()]
     # 活動形式、報名方式與護照認證方式
     for field in (
         "mode",
@@ -207,11 +200,7 @@ def filter_events(
         expected = getattr(query, field)
 
         if expected is not None:
-            matched = [
-                event
-                for event in matched
-                if event.get(field) == expected
-            ]
+            matched = [event for event in matched if event.get(field) == expected]
 
     # 福利條件，同一場次必須提供清單中所有福利
     for perk in query.perks:
@@ -239,6 +228,7 @@ def filter_events(
 
     return matched
 
+
 def search_events(
     query: ActivityQuery,
     now: datetime | None = None,
@@ -246,5 +236,5 @@ def search_events(
     """查出指定期間的活動，再套用查詢條件。"""
     if query.period == "unsupported":
         return []
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     return filter_events(find_events_this_week(now, period=query.period), query, now)

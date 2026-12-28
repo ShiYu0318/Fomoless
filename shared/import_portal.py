@@ -101,10 +101,12 @@ def convert_items(items: Iterable[Any], convert: Converter) -> tuple[list[Event]
             event = convert(item)
             # 活動內文常夾帶承辦人姓名、分機、信箱：寫入前一律遮蔽（不存個資）
             # 場次說明與活動內容都會送入 LLM，必須在轉換階段一併清理並以清理後內容計算 hash。
-            event = event.model_copy(update={
-                "description": redact_pii(event.description),
-                "session_description": redact_pii(event.session_description),
-            })
+            event = event.model_copy(
+                update={
+                    "description": redact_pii(event.description),
+                    "session_description": redact_pii(event.session_description),
+                }
+            )
         except Exception as exc:  # 任何一筆壞掉都不能中斷整批匯入
             logger.warning("第 %d 筆轉換失敗，跳過（pk=%s）：%s", i, pk, _first_line(exc))
             skipped += 1
@@ -119,7 +121,7 @@ def convert_items(items: Iterable[Any], convert: Converter) -> tuple[list[Event]
 # ---------------------------------------------------------------------------
 # DynamoDB
 # ---------------------------------------------------------------------------
-def write_events(table: "TableResource", events: Iterable[Event]) -> int:
+def write_events(table: TableResource, events: Iterable[Event]) -> int:
     """批次寫入；同 event_id 直接覆寫。回傳寫入筆數。"""
     count = 0
     with table.batch_writer(overwrite_by_pkeys=["event_id"]) as batch:
@@ -130,7 +132,7 @@ def write_events(table: "TableResource", events: Iterable[Event]) -> int:
     return count
 
 
-def _batch_get_existing(table: "TableResource", event_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+def _batch_get_existing(table: TableResource, event_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
     """每批最多讀 100 筆，只取得識別、建立時間與兩種 hash。
 
     快取命中時整筆略過，不會重寫既有 tags／依據，因此這裡不必把活動內文讀回來。
@@ -166,7 +168,10 @@ def _batch_get_existing(table: "TableResource", event_ids: Iterable[str]) -> dic
 
 
 def upsert_events(
-    table: "TableResource", events: Iterable[Event], *, tag_suggester: TagSuggester | None = None,
+    table: TableResource,
+    events: Iterable[Event],
+    *,
+    tag_suggester: TagSuggester | None = None,
 ) -> UpsertResult:
     """批次 upsert：先判斷補標快取，再合併新增標籤，最後決定是否寫入。
 
@@ -207,12 +212,16 @@ def upsert_events(
                         tags.append(tag)
                 # 重新驗證完整 Event，避免不合法的 callback 結果混進正式資料。
                 # 即使沒有新增標籤也記錄成功 hash，否則下次會重複支付同一次判斷的成本。
-                event = Event.model_validate({
-                    **event.model_dump(),
-                    "tags": tags,
-                    "llm_tag_evidence": {tag: evidence[tag] for tag in tags if tag in evidence and tag not in event.tags},
-                    "llm_tagging_hash": source_hash,
-                })
+                event = Event.model_validate(
+                    {
+                        **event.model_dump(),
+                        "tags": tags,
+                        "llm_tag_evidence": {
+                            tag: evidence[tag] for tag in tags if tag in evidence and tag not in event.tags
+                        },
+                        "llm_tagging_hash": source_hash,
+                    }
+                )
             except Exception as exc:
                 # 不記錄例外內容，SDK 的錯誤訊息可能夾帶請求內文或金鑰。
                 logger.warning("LLM tagging fallback event_id=%s error=%s", event_id, type(exc).__name__)
@@ -267,8 +276,11 @@ def delete_events(table, event_ids: Iterable[str]) -> int:
 def _dynamodb_resource(local: bool):
     if local:
         return boto3.resource(
-            "dynamodb", endpoint_url="http://localhost:8000", region_name=REGION,
-            aws_access_key_id="local", aws_secret_access_key="local",
+            "dynamodb",
+            endpoint_url="http://localhost:8000",
+            region_name=REGION,
+            aws_access_key_id="local",
+            aws_secret_access_key="local",
         )
     return boto3.resource("dynamodb", region_name=REGION)
 
